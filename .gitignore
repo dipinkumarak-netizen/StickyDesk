@@ -1,0 +1,9 @@
+# Build outputs (publish StickyDeskSetup.exe via GitHub Releases or run build.ps1 locally)
+dist/
+*.tmp
+*.bak
+*.log
+*.user
+*.suo
+.vs/
+__pycache__/
