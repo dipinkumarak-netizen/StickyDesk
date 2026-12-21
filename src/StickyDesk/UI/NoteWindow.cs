@@ -306,7 +306,7 @@ namespace StickyDesk.UI
             };
 
             StackPanel stack = new StackPanel();
-            stack.Width = 210;
+            stack.Width = 228;
 
             TextBlock colorLabel = new TextBlock();
             colorLabel.Text = "Note Color";
@@ -325,8 +325,8 @@ namespace StickyDesk.UI
                 Button sw = new Button();
                 sw.Width = 26;
                 sw.Height = 26;
-                sw.Margin = new Thickness(0, 0, 7, 0);
-                sw.ToolTip = pal.Name;
+                sw.Margin = new Thickness(0, 0, 5, 0);
+                sw.ToolTip = pal.Name == "Red" ? "Red (High Priority)" : pal.Name;
                 sw.Cursor = Cursors.Hand;
                 sw.Focusable = false;
 
@@ -526,7 +526,7 @@ namespace StickyDesk.UI
             _cardBorder.BorderBrush = pal.BorderBrush;
             _headerBorder.Background = pal.HeaderBrush;
             _editor.Foreground = pal.TextBrush;
-            _editor.CaretBrush = pal.TextBrush;
+            _editor.CaretBrush = _note.IsLocked ? Brushes.Transparent : pal.TextBrush;
 
             // Update header icon foregrounds to match theme text
             UpdateChildrenForeground(_unlockedButtonsGrid, pal.TextBrush);
@@ -562,6 +562,11 @@ namespace StickyDesk.UI
                 _editor.IsReadOnly = true;
                 _editor.IsHitTestVisible = false;
                 _editor.Focusable = false;
+                _editor.CaretBrush = Brushes.Transparent;
+                if (_editor.IsKeyboardFocused)
+                {
+                    Keyboard.ClearFocus();
+                }
                 _headerBorder.Cursor = Cursors.Arrow;
             }
             else
@@ -572,6 +577,7 @@ namespace StickyDesk.UI
                 _editor.IsReadOnly = false;
                 _editor.IsHitTestVisible = true;
                 _editor.Focusable = true;
+                _editor.CaretBrush = ThemePalette.Get(_note.Theme).TextBrush;
                 _headerBorder.Cursor = Cursors.SizeAll;
             }
         }
