@@ -106,7 +106,7 @@ namespace StickyDesk.Models
             new ThemePalette("Blue",     "#DBEAFE", "#BCDAFE", "#88BDFC", "#0F2442", "#3B5C8E", "#60A5FA", "#18000000"),
             new ThemePalette("Lavender", "#EDE9FE", "#DDD6FE", "#BFAEFD", "#25184D", "#5E4B8E", "#A78BFA", "#18000000"),
             new ThemePalette("Rose",     "#FFE4E6", "#FECDD3", "#FC9FA9", "#3D1219", "#8B3C48", "#FB7185", "#18000000"),
-            new ThemePalette("Red",      "#FEE2E2", "#FCA5A5", "#EF4444", "#450A0A", "#991B1B", "#DC2626", "#18000000"),
+            new ThemePalette("Red",      "#DC2626", "#B91C1C", "#991B1B", "#FFFFFF", "#FECACA", "#DC2626", "#28FFFFFF"),
             new ThemePalette("Slate",    "#1E293B", "#0F172A", "#334155", "#F1F5F9", "#94A3B8", "#475569", "#28FFFFFF")
         };
 
