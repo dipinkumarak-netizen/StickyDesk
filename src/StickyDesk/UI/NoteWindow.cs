@@ -136,9 +136,13 @@ namespace StickyDesk.UI
             Button checkBtn = CreateIconButton("\u2610", "Insert Checklist Item", 13);
             checkBtn.Click += delegate { InsertChecklistItem(); };
 
+            Button priorityBtn = CreateIconButton("\u2605", "Insert High Priority Marker", 13);
+            priorityBtn.Click += delegate { InsertHighPriorityMarker(); };
+
             leftToolbar.Children.Add(newBtn);
             leftToolbar.Children.Add(_paletteButton);
             leftToolbar.Children.Add(checkBtn);
+            leftToolbar.Children.Add(priorityBtn);
             Grid.SetColumn(leftToolbar, 0);
 
             StackPanel rightToolbar = new StackPanel();
@@ -635,6 +639,16 @@ namespace StickyDesk.UI
             int caret = _editor.CaretIndex;
             string text = _editor.Text ?? string.Empty;
             string prefix = (caret == 0 || text[caret - 1] == '\n') ? "\u2610 " : "\r\n\u2610 ";
+            _editor.Text = text.Insert(caret, prefix);
+            _editor.CaretIndex = caret + prefix.Length;
+            _editor.Focus();
+        }
+
+        private void InsertHighPriorityMarker()
+        {
+            int caret = _editor.CaretIndex;
+            string text = _editor.Text ?? string.Empty;
+            string prefix = (caret == 0 || text[caret - 1] == '\n') ? "\u2605 " : "\r\n\u2605 ";
             _editor.Text = text.Insert(caret, prefix);
             _editor.CaretIndex = caret + prefix.Length;
             _editor.Focus();
