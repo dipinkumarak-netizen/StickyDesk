@@ -10,6 +10,7 @@ namespace StickyDesk.Models
     {
         [DataMember] public string Id { get; set; }
         [DataMember] public string Content { get; set; }
+        [DataMember] public string RichContent { get; set; }
         [DataMember] public double Left { get; set; }
         [DataMember] public double Top { get; set; }
         [DataMember] public double Width { get; set; }
@@ -26,6 +27,7 @@ namespace StickyDesk.Models
         {
             Id = Guid.NewGuid().ToString("N");
             Content = string.Empty;
+            RichContent = string.Empty;
             Left = 120;
             Top = 120;
             Width = 280;

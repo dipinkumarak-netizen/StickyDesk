@@ -1,8 +1,11 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -22,11 +25,12 @@ namespace StickyDesk.UI
 
         private Border _cardBorder;
         private Border _headerBorder;
+        private Border _formatBar;
         private Grid _unlockedButtonsGrid;
         private Button _lockButton;
         private Button _paletteButton;
         private Button _deleteButton;
-        private TextBox _editor;
+        private RichTextBox _editor;
         private Border _confirmDeleteBar;
         private Popup _optionsPopup;
         private Slider _opacitySlider;
@@ -105,6 +109,7 @@ namespace StickyDesk.UI
 
             Grid cardLayout = new Grid();
             cardLayout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(32) });
+            cardLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             cardLayout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // Header
@@ -165,20 +170,24 @@ namespace StickyDesk.UI
             headerGrid.Children.Add(_unlockedButtonsGrid);
             _headerBorder.Child = headerGrid;
 
+            // Compact selection formatting bar (visible while unlocked)
+            _formatBar = BuildFormatBar();
+            Grid.SetRow(_formatBar, 1);
+
             // Body area
             Grid bodyGrid = new Grid();
-            Grid.SetRow(bodyGrid, 1);
+            Grid.SetRow(bodyGrid, 2);
 
-            _editor = new TextBox();
+            _editor = new RichTextBox();
             _editor.AcceptsReturn = true;
             _editor.AcceptsTab = true;
-            _editor.TextWrapping = TextWrapping.Wrap;
             _editor.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _editor.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             _editor.BorderThickness = new Thickness(0);
             _editor.Background = Brushes.Transparent;
             _editor.Padding = new Thickness(12, 8, 12, 12);
             _editor.FontFamily = new FontFamily("Segoe UI");
+            _editor.Document.PagePadding = new Thickness(0);
             _editor.TextChanged += OnEditorTextChanged;
             _editor.PreviewMouseLeftButtonDown += OnEditorPreviewMouseDown;
 
@@ -231,6 +240,7 @@ namespace StickyDesk.UI
             bodyGrid.Children.Add(_confirmDeleteBar);
 
             cardLayout.Children.Add(_headerBorder);
+            cardLayout.Children.Add(_formatBar);
             cardLayout.Children.Add(bodyGrid);
             _cardBorder.Child = cardLayout;
 
@@ -282,6 +292,125 @@ namespace StickyDesk.UI
             tpl.Triggers.Add(pressed);
 
             tpl.VisualTree = border;
+            btn.Template = tpl;
+            return btn;
+        }
+
+        private Border BuildFormatBar()
+        {
+            Border bar = new Border();
+            bar.Padding = new Thickness(8, 3, 8, 3);
+            bar.BorderThickness = new Thickness(0, 0, 0, 1);
+            bar.BorderBrush = new SolidColorBrush(Color.FromArgb(24, 0, 0, 0));
+
+            WrapPanel panel = new WrapPanel();
+            panel.Orientation = Orientation.Horizontal;
+            panel.VerticalAlignment = VerticalAlignment.Center;
+
+            Button boldBtn = CreateFormatButton("B", "Bold (Ctrl+B)");
+            boldBtn.FontWeight = FontWeights.Bold;
+            boldBtn.Click += delegate { EditingCommands.ToggleBold.Execute(null, _editor); _editor.Focus(); };
+
+            Button italicBtn = CreateFormatButton("I", "Italic (Ctrl+I)");
+            italicBtn.FontStyle = FontStyles.Italic;
+            italicBtn.Click += delegate { EditingCommands.ToggleItalic.Execute(null, _editor); _editor.Focus(); };
+
+            Button underlineBtn = CreateFormatButton("U", "Underline (Ctrl+U)");
+            TextBlock uText = new TextBlock { Text = "U", TextDecorations = TextDecorations.Underline };
+            underlineBtn.Content = uText;
+            underlineBtn.Click += delegate { EditingCommands.ToggleUnderline.Execute(null, _editor); _editor.Focus(); };
+
+            Button sizeDownBtn = CreateFormatButton("A-", "Decrease Selected Text Size");
+            sizeDownBtn.Width = 24;
+            sizeDownBtn.FontSize = 10.5;
+            sizeDownBtn.Click += delegate { ApplySelectionFontSize(-1.5); };
+
+            Button sizeUpBtn = CreateFormatButton("A+", "Increase Selected Text Size");
+            sizeUpBtn.Width = 24;
+            sizeUpBtn.FontSize = 10.5;
+            sizeUpBtn.Click += delegate { ApplySelectionFontSize(1.5); };
+
+            panel.Children.Add(boldBtn);
+            panel.Children.Add(italicBtn);
+            panel.Children.Add(underlineBtn);
+            panel.Children.Add(sizeDownBtn);
+            panel.Children.Add(sizeUpBtn);
+
+            Border sep = new Border();
+            sep.Width = 1;
+            sep.Height = 14;
+            sep.Margin = new Thickness(4, 0, 5, 0);
+            sep.Background = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0));
+            panel.Children.Add(sep);
+
+            string[] textColors = new string[] { "#111827", "#DC2626", "#2563EB", "#16A34A", "#EA580C", "#FFFFFF" };
+            string[] colorNames = new string[] { "Black", "Red", "Blue", "Green", "Orange", "White" };
+            for (int i = 0; i < textColors.Length; i++)
+            {
+                Color c = (Color)ColorConverter.ConvertFromString(textColors[i]);
+                SolidColorBrush brush = new SolidColorBrush(c);
+                brush.Freeze();
+
+                Button sw = new Button();
+                sw.Width = 14;
+                sw.Height = 14;
+                sw.Margin = new Thickness(0, 0, 4, 0);
+                sw.ToolTip = "Text Color: " + colorNames[i];
+                sw.Cursor = Cursors.Hand;
+                sw.Focusable = false;
+
+                ControlTemplate tpl = new ControlTemplate(typeof(Button));
+                FrameworkElementFactory dot = new FrameworkElementFactory(typeof(Border));
+                dot.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+                dot.SetValue(Border.BackgroundProperty, brush);
+                dot.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)));
+                dot.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+                tpl.VisualTree = dot;
+                sw.Template = tpl;
+
+                Color targetColor = c;
+                sw.Click += delegate { ApplySelectionColor(targetColor); };
+                panel.Children.Add(sw);
+            }
+
+            bar.Child = panel;
+            return bar;
+        }
+
+        private Button CreateFormatButton(string text, string tooltip)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.ToolTip = tooltip;
+            btn.FontSize = 11.5;
+            btn.Width = 22;
+            btn.Height = 20;
+            btn.Margin = new Thickness(0, 0, 2, 0);
+            btn.BorderThickness = new Thickness(0);
+            btn.Background = Brushes.Transparent;
+            btn.Cursor = Cursors.Hand;
+            btn.Focusable = false;
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+            bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+
+            Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(28, 0, 0, 0)), "bd"));
+            tpl.Triggers.Add(hover);
+
+            Trigger pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
+            pressed.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(50, 0, 0, 0)), "bd"));
+            tpl.Triggers.Add(pressed);
+
+            tpl.VisualTree = bd;
             btn.Template = tpl;
             return btn;
         }
@@ -512,8 +641,8 @@ namespace StickyDesk.UI
 
         private void ApplyModelToUI()
         {
-            _editor.Text = _note.Content ?? string.Empty;
             _editor.FontSize = _note.FontSize;
+            LoadDocumentContent();
             _cardBorder.Opacity = _note.Opacity;
             _opacitySlider.Value = _note.Opacity;
             _opacityValueText.Text = string.Format("{0:0}%", _note.Opacity * 100);
@@ -529,11 +658,13 @@ namespace StickyDesk.UI
             _cardBorder.Background = pal.BodyBrush;
             _cardBorder.BorderBrush = pal.BorderBrush;
             _headerBorder.Background = pal.HeaderBrush;
+            _formatBar.Background = pal.BodyBrush;
             _editor.Foreground = pal.TextBrush;
             _editor.CaretBrush = _note.IsLocked ? Brushes.Transparent : pal.TextBrush;
 
-            // Update header icon foregrounds to match theme text
+            // Update header and format bar icon foregrounds to match theme text
             UpdateChildrenForeground(_unlockedButtonsGrid, pal.TextBrush);
+            UpdateChildrenForeground(_formatBar, pal.TextBrush);
         }
 
         private static void UpdateChildrenForeground(DependencyObject parent, Brush brush)
@@ -559,6 +690,7 @@ namespace StickyDesk.UI
             if (_note.IsLocked)
             {
                 _unlockedButtonsGrid.Visibility = Visibility.Collapsed;
+                _formatBar.Visibility = Visibility.Collapsed;
                 _resizeThumbsGrid.Visibility = Visibility.Collapsed;
                 _confirmDeleteBar.Visibility = Visibility.Collapsed;
                 _optionsPopup.IsOpen = false;
@@ -576,6 +708,7 @@ namespace StickyDesk.UI
             else
             {
                 _unlockedButtonsGrid.Visibility = Visibility.Visible;
+                _formatBar.Visibility = Visibility.Visible;
                 _resizeThumbsGrid.Visibility = Visibility.Visible;
 
                 _editor.IsReadOnly = false;
@@ -634,24 +767,107 @@ namespace StickyDesk.UI
             ScheduleSave();
         }
 
+        private string GetPlainText()
+        {
+            TextRange range = new TextRange(_editor.Document.ContentStart, _editor.Document.ContentEnd);
+            return (range.Text ?? string.Empty).TrimEnd('\r', '\n');
+        }
+
+        private void LoadDocumentContent()
+        {
+            _editor.Document.Blocks.Clear();
+            if (!string.IsNullOrEmpty(_note.RichContent))
+            {
+                try
+                {
+                    TextRange range = new TextRange(_editor.Document.ContentStart, _editor.Document.ContentEnd);
+                    byte[] bytes = Encoding.UTF8.GetBytes(_note.RichContent);
+                    using (MemoryStream ms = new MemoryStream(bytes))
+                    {
+                        range.Load(ms, DataFormats.Xaml);
+                    }
+                    _editor.Document.PagePadding = new Thickness(0);
+                    return;
+                }
+                catch { }
+            }
+
+            string plain = _note.Content ?? string.Empty;
+            string[] lines = plain.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                Paragraph p = new Paragraph(new Run(lines[i]));
+                p.Margin = new Thickness(0);
+                _editor.Document.Blocks.Add(p);
+            }
+        }
+
+        private void SaveDocumentContent()
+        {
+            _note.Content = GetPlainText();
+            try
+            {
+                TextRange range = new TextRange(_editor.Document.ContentStart, _editor.Document.ContentEnd);
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    range.Save(ms, DataFormats.Xaml);
+                    _note.RichContent = Encoding.UTF8.GetString(ms.ToArray());
+                }
+            }
+            catch { }
+        }
+
+        private void ApplySelectionColor(Color color)
+        {
+            SolidColorBrush brush = new SolidColorBrush(color);
+            brush.Freeze();
+            _editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush);
+            _editor.Focus();
+            SaveDocumentContent();
+            ScheduleSave();
+        }
+
+        private void ApplySelectionFontSize(double delta)
+        {
+            if (_editor.Selection.IsEmpty)
+            {
+                ChangeFontSize(delta);
+                return;
+            }
+
+            object current = _editor.Selection.GetPropertyValue(TextElement.FontSizeProperty);
+            double size = _note.FontSize;
+            if (current != DependencyProperty.UnsetValue && current is double)
+            {
+                size = (double)current;
+            }
+            double next = Math.Max(8.0, Math.Min(48.0, size + delta));
+            _editor.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, next);
+            _editor.Focus();
+            SaveDocumentContent();
+            ScheduleSave();
+        }
+
+        private void InsertLinePrefix(string symbol)
+        {
+            TextPointer caret = _editor.CaretPosition;
+            if (caret == null) return;
+            string before = caret.GetTextInRun(LogicalDirection.Backward);
+            bool atLineStart = string.IsNullOrEmpty(before);
+            string insertText = atLineStart ? symbol + " " : "\r\n" + symbol + " ";
+            caret.InsertTextInRun(insertText);
+            _editor.CaretPosition = caret.GetPositionAtOffset(insertText.Length) ?? _editor.Document.ContentEnd;
+            _editor.Focus();
+        }
+
         private void InsertChecklistItem()
         {
-            int caret = _editor.CaretIndex;
-            string text = _editor.Text ?? string.Empty;
-            string prefix = (caret == 0 || text[caret - 1] == '\n') ? "\u2610 " : "\r\n\u2610 ";
-            _editor.Text = text.Insert(caret, prefix);
-            _editor.CaretIndex = caret + prefix.Length;
-            _editor.Focus();
+            InsertLinePrefix("\u2610");
         }
 
         private void InsertHighPriorityMarker()
         {
-            int caret = _editor.CaretIndex;
-            string text = _editor.Text ?? string.Empty;
-            string prefix = (caret == 0 || text[caret - 1] == '\n') ? "\u2605 " : "\r\n\u2605 ";
-            _editor.Text = text.Insert(caret, prefix);
-            _editor.CaretIndex = caret + prefix.Length;
-            _editor.Focus();
+            InsertLinePrefix("\u2605");
         }
 
         private void OnEditorPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -660,24 +876,29 @@ namespace StickyDesk.UI
 
             // Allow clicking ☐ or ☑ characters in the note to toggle them!
             Point pt = e.GetPosition(_editor);
-            int charIdx = _editor.GetCharacterIndexFromPoint(pt, false);
-            if (charIdx >= 0 && charIdx < _editor.Text.Length)
+            TextPointer tp = _editor.GetPositionFromPoint(pt, false);
+            if (tp != null)
             {
-                char ch = _editor.Text[charIdx];
-                if (ch == '\u2610' || ch == '\u2611')
+                string forward = tp.GetTextInRun(LogicalDirection.Forward);
+                if (!string.IsNullOrEmpty(forward) && (forward[0] == '\u2610' || forward[0] == '\u2611'))
                 {
-                    char replacement = (ch == '\u2610') ? '\u2611' : '\u2610';
-                    string txt = _editor.Text;
-                    _editor.Text = txt.Substring(0, charIdx) + replacement + txt.Substring(charIdx + 1);
-                    _editor.CaretIndex = charIdx + 1;
-                    e.Handled = true;
+                    char replacement = (forward[0] == '\u2610') ? '\u2611' : '\u2610';
+                    TextPointer next = tp.GetPositionAtOffset(1);
+                    if (next != null)
+                    {
+                        TextRange tr = new TextRange(tp, next);
+                        tr.Text = replacement.ToString();
+                        e.Handled = true;
+                        SaveDocumentContent();
+                        ScheduleSave();
+                    }
                 }
             }
         }
 
         private void RequestDelete()
         {
-            if (string.IsNullOrWhiteSpace(_editor.Text))
+            if (string.IsNullOrWhiteSpace(GetPlainText()))
             {
                 ConfirmDelete();
             }
@@ -720,7 +941,7 @@ namespace StickyDesk.UI
         private void OnEditorTextChanged(object sender, TextChangedEventArgs e)
         {
             if (_isInitializing) return;
-            _note.Content = _editor.Text;
+            SaveDocumentContent();
             _note.UpdatedUtc = DateTime.UtcNow.ToString("o");
             ScheduleSave();
         }
