@@ -22,6 +22,7 @@ namespace StickyDesk.UI
         private readonly AppController _controller;
         private readonly DispatcherTimer _saveTimer;
         private readonly DispatcherTimer _progmanRetryTimer;
+        private readonly DispatcherTimer _starBlinkTimer;
 
         private Border _cardBorder;
         private Border _headerBorder;
@@ -42,6 +43,8 @@ namespace StickyDesk.UI
         private uint _taskbarCreatedMsg;
         private bool _isInitializing = true;
         private bool _isClosingCleanly = false;
+        private bool _starBlinkOn = true;
+        private bool _isBlinkingStars = false;
 
         public string NoteId { get { return _note.Id; } }
         public NoteItem Model { get { return _note; } }
@@ -59,11 +62,16 @@ namespace StickyDesk.UI
             _progmanRetryTimer.Interval = TimeSpan.FromMilliseconds(600);
             _progmanRetryTimer.Tick += OnProgmanRetryTick;
 
+            _starBlinkTimer = new DispatcherTimer();
+            _starBlinkTimer.Interval = TimeSpan.FromMilliseconds(550);
+            _starBlinkTimer.Tick += OnStarBlinkTick;
+
             ConfigureWindowProperties();
             BuildVisualTree();
             ApplyModelToUI();
 
             _isInitializing = false;
+            _starBlinkTimer.Start();
         }
 
         private void ConfigureWindowProperties()
@@ -867,7 +875,131 @@ namespace StickyDesk.UI
 
         private void InsertHighPriorityMarker()
         {
-            InsertLinePrefix("\u2605");
+            TextPointer caret = _editor.CaretPosition;
+            if (caret == null) return;
+            string before = caret.GetTextInRun(LogicalDirection.Backward);
+            bool atLineStart = string.IsNullOrEmpty(before);
+
+            _isBlinkingStars = true;
+            try
+            {
+                if (!atLineStart)
+                {
+                    caret.InsertTextInRun("\r\n");
+                    caret = caret.GetPositionAtOffset(2) ?? caret;
+                }
+                Run starRun = new Run("\u2605");
+                starRun.Foreground = ThemePalette.Get(_note.Theme).TextBrush;
+                starRun.Tag = "hp_star";
+
+                Paragraph p = caret.Paragraph;
+                if (p != null)
+                {
+                    TextPointer nextPos = caret.InsertTextInRun(" ");
+                    Run spaceRun = new Run(" ");
+                    Inline currentInline = caret.Parent as Inline;
+                    if (currentInline != null && currentInline.Parent == p)
+                    {
+                        p.Inlines.InsertBefore(currentInline, starRun);
+                    }
+                    else
+                    {
+                        p.Inlines.Add(starRun);
+                        p.Inlines.Add(spaceRun);
+                    }
+                    _editor.CaretPosition = (nextPos != null ? nextPos.GetPositionAtOffset(1) : null) ?? _editor.Document.ContentEnd;
+                }
+                else
+                {
+                    InsertLinePrefix("\u2605");
+                }
+            }
+            catch
+            {
+                InsertLinePrefix("\u2605");
+            }
+            finally
+            {
+                _isBlinkingStars = false;
+            }
+            _editor.Focus();
+            SaveDocumentContent();
+            ScheduleSave();
+        }
+
+        private void OnStarBlinkTick(object sender, EventArgs e)
+        {
+            if (_editor == null || _editor.Document == null) return;
+
+            string plain = GetPlainText();
+            if (plain.IndexOf('\u2605') < 0) return;
+
+            _starBlinkOn = !_starBlinkOn;
+            Brush visibleBrush = ThemePalette.Get(_note.Theme).TextBrush;
+            Brush targetBrush = _starBlinkOn ? visibleBrush : Brushes.Transparent;
+
+            _isBlinkingStars = true;
+            try
+            {
+                foreach (Block block in _editor.Document.Blocks)
+                {
+                    Paragraph p = block as Paragraph;
+                    if (p == null) continue;
+
+                    // Copy inline list before potential splitting
+                    System.Collections.Generic.List<Inline> inlines = new System.Collections.Generic.List<Inline>(p.Inlines);
+                    for (int i = 0; i < inlines.Count; i++)
+                    {
+                        Run run = inlines[i] as Run;
+                        if (run == null) continue;
+                        string t = run.Text;
+                        if (string.IsNullOrEmpty(t) || t.IndexOf('\u2605') < 0) continue;
+
+                        if (t == "\u2605")
+                        {
+                            run.Foreground = targetBrush;
+                        }
+                        else if (!_editor.IsKeyboardFocused || _note.IsLocked)
+                        {
+                            // Split mixed runs when not actively typing so only the star blinks
+                            int idx = t.IndexOf('\u2605');
+                            Inline anchor = run;
+                            if (idx > 0)
+                            {
+                                Run before = new Run(t.Substring(0, idx));
+                                before.Foreground = run.Foreground;
+                                before.FontSize = run.FontSize;
+                                before.FontWeight = run.FontWeight;
+                                before.FontStyle = run.FontStyle;
+                                before.TextDecorations = run.TextDecorations;
+                                p.Inlines.InsertBefore(anchor, before);
+                            }
+                            Run star = new Run("\u2605");
+                            star.Foreground = targetBrush;
+                            star.FontSize = run.FontSize;
+                            star.FontWeight = run.FontWeight;
+                            star.Tag = "hp_star";
+                            p.Inlines.InsertBefore(anchor, star);
+                            if (idx + 1 < t.Length)
+                            {
+                                Run after = new Run(t.Substring(idx + 1));
+                                after.Foreground = run.Foreground;
+                                after.FontSize = run.FontSize;
+                                after.FontWeight = run.FontWeight;
+                                after.FontStyle = run.FontStyle;
+                                after.TextDecorations = run.TextDecorations;
+                                p.Inlines.InsertBefore(anchor, after);
+                            }
+                            p.Inlines.Remove(run);
+                        }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                _isBlinkingStars = false;
+            }
         }
 
         private void OnEditorPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -913,6 +1045,7 @@ namespace StickyDesk.UI
             _isClosingCleanly = true;
             _saveTimer.Stop();
             _progmanRetryTimer.Stop();
+            _starBlinkTimer.Stop();
             _controller.DeleteNote(_note.Id);
             Close();
         }
@@ -922,6 +1055,7 @@ namespace StickyDesk.UI
             _isClosingCleanly = true;
             _saveTimer.Stop();
             _progmanRetryTimer.Stop();
+            _starBlinkTimer.Stop();
             Close();
         }
 
@@ -940,7 +1074,7 @@ namespace StickyDesk.UI
 
         private void OnEditorTextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_isInitializing) return;
+            if (_isInitializing || _isBlinkingStars) return;
             SaveDocumentContent();
             _note.UpdatedUtc = DateTime.UtcNow.ToString("o");
             ScheduleSave();
@@ -999,6 +1133,7 @@ namespace StickyDesk.UI
             }
             _saveTimer.Stop();
             _progmanRetryTimer.Stop();
+            _starBlinkTimer.Stop();
             if (_hwndSource != null)
             {
                 _hwndSource.RemoveHook(WndProc);
