@@ -895,7 +895,7 @@ namespace StickyDesk.UI
                 Paragraph p = caret.Paragraph;
                 if (p != null)
                 {
-                    TextPointer nextPos = caret.InsertTextInRun(" ");
+                    caret.InsertTextInRun(" ");
                     Run spaceRun = new Run(" ");
                     Inline currentInline = caret.Parent as Inline;
                     if (currentInline != null && currentInline.Parent == p)
@@ -907,7 +907,7 @@ namespace StickyDesk.UI
                         p.Inlines.Add(starRun);
                         p.Inlines.Add(spaceRun);
                     }
-                    _editor.CaretPosition = (nextPos != null ? nextPos.GetPositionAtOffset(1) : null) ?? _editor.Document.ContentEnd;
+                    _editor.CaretPosition = caret.GetPositionAtOffset(1) ?? _editor.Document.ContentEnd;
                 }
                 else
                 {
