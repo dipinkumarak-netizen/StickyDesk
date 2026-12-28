@@ -337,8 +337,40 @@ namespace StickyDesk
             NotifyStateChanged();
         }
 
+        public bool HasUnlockPin()
+        {
+            return !string.IsNullOrEmpty(_state.UnlockPin) && _state.UnlockPin.Length == 4;
+        }
+
+        public bool VerifyUnlockPin(Window owner)
+        {
+            if (!HasUnlockPin()) return true;
+
+            string entered = PinDialog.Prompt(owner, "Enter Unlock PIN", "Enter your 4-digit PIN to unlock:");
+            if (entered == null) return false;
+
+            if (entered == _state.UnlockPin)
+            {
+                return true;
+            }
+
+            MessageBox.Show(owner, "Incorrect PIN. Please try again.", "StickyDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        public void SetUnlockPin(string pin)
+        {
+            _state.UnlockPin = pin ?? string.Empty;
+            SaveNow();
+            NotifyStateChanged();
+        }
+
         public void SetAllLocked(bool locked)
         {
+            if (!locked && !VerifyUnlockPin(_managerWindow))
+            {
+                return;
+            }
             for (int i = 0; i < _windows.Count; i++)
             {
                 _windows[i].SetLocked(locked);

@@ -51,6 +51,7 @@ namespace StickyDesk.Models
         [DataMember] public string DefaultTheme { get; set; }
         [DataMember] public double DefaultOpacity { get; set; }
         [DataMember] public bool HotkeysEnabled { get; set; }
+        [DataMember] public string UnlockPin { get; set; }
 
         public AppState()
         {
@@ -59,6 +60,7 @@ namespace StickyDesk.Models
             DefaultTheme = "Yellow";
             DefaultOpacity = 0.96;
             HotkeysEnabled = true;
+            UnlockPin = string.Empty;
         }
     }
 

@@ -16,6 +16,9 @@ namespace StickyDesk.UI
         private CheckBox _startupCheck;
         private CheckBox _clickThroughCheck;
         private CheckBox _hotkeysCheck;
+        private TextBlock _pinStatusText;
+        private Button _setPinBtn;
+        private Button _removePinBtn;
         private TextBox _searchBox;
         private TextBlock _countLabel;
         private bool _updatingChecks = false;
@@ -137,9 +140,38 @@ namespace StickyDesk.UI
             _hotkeysCheck.Checked += OnHotkeysChanged;
             _hotkeysCheck.Unchecked += OnHotkeysChanged;
 
+            DockPanel pinRow = new DockPanel();
+            pinRow.Margin = new Thickness(0, 8, 0, 0);
+
+            _pinStatusText = new TextBlock();
+            _pinStatusText.FontSize = 12;
+            _pinStatusText.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(_pinStatusText, Dock.Left);
+
+            StackPanel pinBtns = new StackPanel();
+            pinBtns.Orientation = Orientation.Horizontal;
+            pinBtns.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(pinBtns, Dock.Right);
+
+            _setPinBtn = CreateSecondaryButton("Set 4-Digit PIN");
+            _setPinBtn.Padding = new Thickness(10, 4, 10, 4);
+            _setPinBtn.Click += OnSetPinClicked;
+
+            _removePinBtn = CreateSecondaryButton("Remove PIN");
+            _removePinBtn.Padding = new Thickness(10, 4, 10, 4);
+            _removePinBtn.Margin = new Thickness(6, 0, 0, 0);
+            _removePinBtn.Click += OnRemovePinClicked;
+
+            pinBtns.Children.Add(_setPinBtn);
+            pinBtns.Children.Add(_removePinBtn);
+
+            pinRow.Children.Add(_pinStatusText);
+            pinRow.Children.Add(pinBtns);
+
             settingsStack.Children.Add(_startupCheck);
             settingsStack.Children.Add(_clickThroughCheck);
             settingsStack.Children.Add(_hotkeysCheck);
+            settingsStack.Children.Add(pinRow);
             settingsCard.Child = settingsStack;
             Grid.SetRow(settingsCard, 1);
             root.Children.Add(settingsCard);
@@ -241,6 +273,54 @@ namespace StickyDesk.UI
             _controller.SetHotkeysEnabled(_hotkeysCheck.IsChecked == true);
         }
 
+        private void OnSetPinClicked(object sender, RoutedEventArgs e)
+        {
+            if (_controller.HasUnlockPin())
+            {
+                if (!_controller.VerifyUnlockPin(this)) return;
+            }
+
+            string newPin = PinDialog.Prompt(this, "Set 4-Digit PIN", "Enter a new 4-digit PIN (numbers only):");
+            if (newPin == null) return;
+
+            if (!IsFourDigits(newPin))
+            {
+                MessageBox.Show(this, "PIN must be exactly 4 digits (0-9).", "StickyDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string confirmPin = PinDialog.Prompt(this, "Confirm PIN", "Re-enter the 4-digit PIN to confirm:");
+            if (confirmPin == null) return;
+
+            if (newPin != confirmPin)
+            {
+                MessageBox.Show(this, "PINs do not match. Please try again.", "StickyDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _controller.SetUnlockPin(newPin);
+            MessageBox.Show(this, "4-digit Unlock PIN saved.", "StickyDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void OnRemovePinClicked(object sender, RoutedEventArgs e)
+        {
+            if (!_controller.HasUnlockPin()) return;
+            if (!_controller.VerifyUnlockPin(this)) return;
+
+            _controller.SetUnlockPin(string.Empty);
+            MessageBox.Show(this, "Unlock PIN removed.", "StickyDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private static bool IsFourDigits(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length != 4) return false;
+            for (int i = 0; i < 4; i++)
+            {
+                if (value[i] < '0' || value[i] > '9') return false;
+            }
+            return true;
+        }
+
         public void RefreshView()
         {
             _updatingChecks = true;
@@ -248,6 +328,16 @@ namespace StickyDesk.UI
             _clickThroughCheck.IsChecked = _controller.State.ClickThroughWhenLocked;
             _hotkeysCheck.IsChecked = _controller.State.HotkeysEnabled;
             _updatingChecks = false;
+
+            bool hasPin = _controller.HasUnlockPin();
+            _pinStatusText.Text = hasPin
+                ? "Unlock PIN: Enabled (4-digit PIN required to unlock/edit)"
+                : "Unlock PIN: Not set (optional)";
+            _pinStatusText.Foreground = hasPin
+                ? new SolidColorBrush(Color.FromRgb(22, 163, 74))
+                : new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            _setPinBtn.Content = hasPin ? "Change PIN" : "Set 4-Digit PIN";
+            _removePinBtn.Visibility = hasPin ? Visibility.Visible : Visibility.Collapsed;
 
             RefreshNotesList();
         }
@@ -324,12 +414,20 @@ namespace StickyDesk.UI
             Button lockBtn = CreateSecondaryButton(item.IsLocked ? "Unlock" : "Lock");
             lockBtn.Padding = new Thickness(8, 4, 8, 4);
             lockBtn.Margin = new Thickness(4, 0, 0, 0);
-            lockBtn.Click += delegate { nw.ToggleLock(); };
+            lockBtn.Click += delegate
+            {
+                if (item.IsLocked && !_controller.VerifyUnlockPin(this)) return;
+                nw.ToggleLock();
+            };
 
             Button editBtn = CreateSecondaryButton("Edit");
             editBtn.Padding = new Thickness(8, 4, 8, 4);
             editBtn.Margin = new Thickness(4, 0, 0, 0);
-            editBtn.Click += delegate { nw.BringToFrontForEdit(); };
+            editBtn.Click += delegate
+            {
+                if (item.IsLocked && !_controller.VerifyUnlockPin(this)) return;
+                nw.BringToFrontForEdit();
+            };
 
             Button centerBtn = CreateSecondaryButton("Center");
             centerBtn.Padding = new Thickness(8, 4, 8, 4);
@@ -385,6 +483,85 @@ namespace StickyDesk.UI
             dock.Children.Add(info);
             card.Child = dock;
             return card;
+        }
+    }
+
+    internal static class PinDialog
+    {
+        public static string Prompt(Window owner, string title, string message)
+        {
+            Window dlg = new Window();
+            dlg.Title = title;
+            dlg.Width = 310;
+            dlg.Height = 165;
+            dlg.ResizeMode = ResizeMode.NoResize;
+            dlg.WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
+            if (owner != null) dlg.Owner = owner;
+            dlg.Background = new SolidColorBrush(Color.FromRgb(248, 250, 252));
+
+            StackPanel stack = new StackPanel();
+            stack.Margin = new Thickness(16);
+
+            TextBlock msg = new TextBlock();
+            msg.Text = message;
+            msg.FontSize = 12.5;
+            msg.Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            msg.Margin = new Thickness(0, 0, 0, 8);
+            stack.Children.Add(msg);
+
+            PasswordBox pinBox = new PasswordBox();
+            pinBox.MaxLength = 4;
+            pinBox.FontSize = 16;
+            pinBox.Padding = new Thickness(8, 4, 8, 4);
+            pinBox.Margin = new Thickness(0, 0, 0, 12);
+            pinBox.PreviewTextInput += delegate(object s, TextCompositionEventArgs e)
+            {
+                for (int i = 0; i < e.Text.Length; i++)
+                {
+                    if (e.Text[i] < '0' || e.Text[i] > '9')
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            };
+            stack.Children.Add(pinBox);
+
+            StackPanel btnPanel = new StackPanel();
+            btnPanel.Orientation = Orientation.Horizontal;
+            btnPanel.HorizontalAlignment = HorizontalAlignment.Right;
+
+            Button okBtn = new Button();
+            okBtn.Content = "OK";
+            okBtn.Width = 72;
+            okBtn.Height = 28;
+            okBtn.IsDefault = true;
+            okBtn.Margin = new Thickness(0, 0, 8, 0);
+            okBtn.Background = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+            okBtn.Foreground = Brushes.White;
+            okBtn.BorderThickness = new Thickness(0);
+            okBtn.Cursor = Cursors.Hand;
+            okBtn.Click += delegate { dlg.DialogResult = true; };
+
+            Button cancelBtn = new Button();
+            cancelBtn.Content = "Cancel";
+            cancelBtn.Width = 72;
+            cancelBtn.Height = 28;
+            cancelBtn.IsCancel = true;
+            cancelBtn.Background = new SolidColorBrush(Color.FromRgb(226, 232, 240));
+            cancelBtn.Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            cancelBtn.BorderThickness = new Thickness(0);
+            cancelBtn.Cursor = Cursors.Hand;
+
+            btnPanel.Children.Add(okBtn);
+            btnPanel.Children.Add(cancelBtn);
+            stack.Children.Add(btnPanel);
+
+            dlg.Content = stack;
+            dlg.Loaded += delegate { pinBox.Focus(); };
+
+            bool? result = dlg.ShowDialog();
+            return result == true ? pinBox.Password : null;
         }
     }
 }
